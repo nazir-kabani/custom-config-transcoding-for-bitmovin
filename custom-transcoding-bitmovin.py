@@ -54,7 +54,7 @@ parser.add_argument(
 
 parser.add_argument(
     "-ac", "--audioConfig", metavar="audioConfig",
-    required=True, help="Video config ID."
+    required=True, help="Audio config ID."
 )
 
 args = parser.parse_args()
@@ -68,6 +68,87 @@ input_path=args.inputPath
 output_path=args.outputPath
 video_config_id=args.videoConfig
 audio_config_id=args.audioConfig
+
+
+def create_stream(encoding_id, input_id, input_path, codec_config_id, api_key, tenant_id, stream_type):
+    """Creates a video or audio stream."""
+    url = f"https://api.bitmovin.com/v1/encoding/encodings/{encoding_id}/streams"
+    payload = {
+        "inputStreams": [
+            {
+                "inputId": input_id,
+                "inputPath": f"/{input_path}",
+                "selectionMode": "AUTO"
+            }
+        ],
+        "codecConfigId": codec_config_id,
+        "conditions": {
+            "type": "CONDITION",
+            "attribute": "INPUTSTREAM",
+            "operator": "==",
+            "value": "TRUE"
+        },
+        "mode": "STANDARD"
+    }
+    headers = {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "X-Api-Key": api_key,
+        "X-Tenant-Org-Id": tenant_id
+    }
+    response = requests.post(url, json=payload, headers=headers)
+    if response.status_code != 201:
+        print(f"{stream_type.capitalize()} stream creation failed with status code: {response.status_code}")
+        print(f"Error response: {response.json()}")
+        exit()
+
+    response_data = response.json()
+    stream_id = response_data['data']['result']['id']
+    print(f"{stream_type.capitalize()} stream ID successfully created!")
+    return stream_id
+
+
+def create_muxing(encoding_id, output_id, output_path, stream_id, muxing_type, api_key, tenant_id):
+    """Creates a video or audio muxing."""
+    url = f"https://api.bitmovin.com/v1/encoding/encodings/{encoding_id}/muxings/ts"
+    payload = {
+        "streams": [
+            {
+                "streamId": stream_id
+            }
+        ],
+        "outputs": [
+            {
+                "outputId": output_id,
+                "outputPath": f"/{output_path}//h264/{muxing_type}/",
+                "acl": [
+                    {
+                        "permission": "PUBLIC_READ"
+                    }
+                ]
+            }
+        ],
+        "segmentLength": 6,
+        "initSegmentName": "init.mp4",
+        "segmentNaming": "seg_%number%.ts"
+    }
+    headers = {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "X-Api-Key": api_key,
+        "X-Tenant-Org-Id": tenant_id
+    }
+    response = requests.post(url, json=payload, headers=headers)
+    if response.status_code != 201:
+        print(f"{muxing_type.capitalize()} muxing creation failed with status code: {response.status_code}")
+        print(f"Error response: {response.json()}")
+        exit()
+
+    response_data = response.json()
+    muxing_id = response_data['data']['result']['id']
+    print(f"{muxing_type.capitalize()} muxing ID successfully created!")
+    return muxing_id
+
 
 ## Create Encoding
 
@@ -90,168 +171,23 @@ create_encoding_headers = {
 }
 
 create_encoding_response = requests.post(create_encoding_url, json=create_encoding_payload, headers=create_encoding_headers)
+
+if create_encoding_response.status_code != 201:
+    print("Encoding creation failed with status code: ", create_encoding_response.status_code)
+    print("Error response: ", create_encoding_response.json())
+    exit()
+
 create_encoding_response_json_data=create_encoding_response.json()
 encodingId=create_encoding_response_json_data['data']['result']['id']
-if 200<= create_encoding_response.status_code <= 299:
-    print('Encoding ID successfully created!!')
-else:
-    print('Encodign ID creation failed!!')
+print('Encoding ID successfully created!!')
 
-## Create video stream
+## Create video and audio streams
+videoStreamId = create_stream(encodingId, input_id, input_path, video_config_id, bitmovin_api_key, bitmovin_tenant_id, "video")
+audioStreamId = create_stream(encodingId, input_id, input_path, audio_config_id, bitmovin_api_key, bitmovin_tenant_id, "audio")
 
-create_video_stream_url = "https://api.bitmovin.com/v1/encoding/encodings/" +encodingId+ "/streams"
-
-create_video_stream_payload = {
-   "inputStreams":[
-      {
-         "inputId":input_id,
-         "inputPath":'/'+input_path,
-         "selectionMode":"AUTO"
-      }
-   ],
-   "codecConfigId":video_config_id,
-    "conditions": {
-    "type": "CONDITION",
-    "attribute": "INPUTSTREAM",
-    "operator": "==",
-    "value": "TRUE"
-    },
-    "mode":"STANDARD"
-}
-
-create_video_stream_headers = {
-    "accept": "application/json",
-    "content-type": "application/json",
-    "X-Api-Key":bitmovin_api_key,
-    "X-Tenant-Org-Id":bitmovin_tenant_id
-}
-
-create_video_stream_response = requests.post(create_video_stream_url, json=create_video_stream_payload, headers=create_video_stream_headers)
-create_video_stream_response_json_data=create_video_stream_response.json()
-videoStreamId=create_video_stream_response_json_data['data']['result']['id']
-if 200<= create_video_stream_response.status_code <= 299:
-    print('videoStream ID successfully created!!')
-else:
-    print('videoStream ID creation failed!!')
-
-## Create audio stream
-
-create_audio_stream_url = "https://api.bitmovin.com/v1/encoding/encodings/" +encodingId+ "/streams"
-
-create_audio_stream_payload = {
-   "inputStreams":[
-      {
-         "inputId":input_id,
-         "inputPath":'/'+input_path,
-         "selectionMode":"AUTO"
-      }
-   ],
-   "codecConfigId":audio_config_id,
-    "conditions": {
-    "type": "CONDITION",
-    "attribute": "INPUTSTREAM",
-    "operator": "==",
-    "value": "TRUE"
-    },
-    "mode":"STANDARD"
-}
-
-create_audio_stream_headers = {
-    "accept": "application/json",
-    "content-type": "application/json",
-    "X-Api-Key":bitmovin_api_key,
-    "X-Tenant-Org-Id":bitmovin_tenant_id
-}
-
-create_audio_stream_response = requests.post(create_audio_stream_url, json=create_audio_stream_payload, headers=create_audio_stream_headers)
-create_audio_stream_response_json_data=create_audio_stream_response.json()
-audioStreamId=create_audio_stream_response_json_data['data']['result']['id']
-if 200<= create_audio_stream_response.status_code <= 299:
-    print('audioStream ID successfully created!!')
-else:
-    print('audioStream ID creation failed!!')
-
-## Create video muxing
-
-create_video_muxing_url = "https://api.bitmovin.com/v1/encoding/encodings/" +encodingId+ "/muxings/ts"
-
-create_video_muxing_payload = {
-   "streams":[
-      {
-         "streamId":videoStreamId
-      }
-   ],
-   "outputs":[
-      {
-         "outputId":output_id,
-         "outputPath":"/"+output_path+"//h264/video/",
-         "acl":[
-            {
-               "permission":"PUBLIC_READ"
-            }
-         ]
-      }
-   ],
-   "segmentLength":6,
-   "initSegmentName":"init.mp4",
-   "segmentNaming":"seg_%number%.ts"
-}
-
-create_video_muxing_headers = {
-    "accept": "application/json",
-    "content-type": "application/json",
-    "X-Api-Key":bitmovin_api_key,
-    "X-Tenant-Org-Id":bitmovin_tenant_id
-}
-
-create_video_muxing_response = requests.post(create_video_muxing_url, json=create_video_muxing_payload, headers=create_video_muxing_headers)
-create_video_muxing_response_json_data=create_video_muxing_response.json()
-videoMuxingId=create_video_muxing_response_json_data['data']['result']['id']
-if 200<= create_video_muxing_response.status_code <= 299:
-    print('videoMuxing ID successfully created!!')
-else:
-    print('videoMuxing ID creation failed!!')
-
-## Create audio muxing
-
-create_audio_muxing_url = "https://api.bitmovin.com/v1/encoding/encodings/" +encodingId+ "/muxings/ts"
-
-create_audio_muxing_payload = {
-   "streams":[
-      {
-         "streamId":audioStreamId
-      }
-   ],
-   "outputs":[
-      {
-         "outputId":output_id,
-         "outputPath":"/"+output_path+"//h264/audio/",
-         "acl":[
-            {
-               "permission":"PUBLIC_READ"
-            }
-         ]
-      }
-   ],
-   "segmentLength":6,
-   "initSegmentName":"init.mp4",
-   "segmentNaming":"seg_%number%.ts"
-}
-
-create_audio_muxing_headers = {
-    "accept": "application/json",
-    "content-type": "application/json",
-    "X-Api-Key":bitmovin_api_key,
-    "X-Tenant-Org-Id":bitmovin_tenant_id
-}
-
-create_audio_muxing_response = requests.post(create_audio_muxing_url, json=create_audio_muxing_payload, headers=create_audio_muxing_headers)
-create_audio_muxing_response_json_data=create_audio_muxing_response.json()
-audioMuxingId=create_audio_muxing_response_json_data['data']['result']['id']
-if 200<= create_audio_muxing_response.status_code <= 299:
-    print('audioMuxing ID successfully created!!')
-else:
-    print('audioMuxing ID creation failed!!')
+## Create video and audio muxings
+videoMuxingId = create_muxing(encodingId, output_id, output_path, videoStreamId, "video", bitmovin_api_key, bitmovin_tenant_id)
+audioMuxingId = create_muxing(encodingId, output_id, output_path, audioStreamId, "audio", bitmovin_api_key, bitmovin_tenant_id)
 
 ## Create hls manifest
 
@@ -282,12 +218,15 @@ create_hls_manifest_headers = {
 }
 
 create_hls_manifest_response = requests.post(create_hls_manifest_url, json=create_hls_manifest_payload, headers=create_hls_manifest_headers)
+
+if create_hls_manifest_response.status_code != 201:
+    print("HLS manifest creation failed with status code: ", create_hls_manifest_response.status_code)
+    print("Error response: ", create_hls_manifest_response.json())
+    exit()
+
 create_hls_manifest_response_json_data=create_hls_manifest_response.json()
 hlsManifestId=create_hls_manifest_response_json_data['data']['result']['id']
-if 200<= create_hls_manifest_response.status_code <= 299:
-    print('hlsManifest ID successfully created!!')
-else:
-    print('hlsManifest ID creation failed!!')
+print('hlsManifest ID successfully created!!')
 
 ## Start Encoding
 
@@ -316,8 +255,10 @@ start_encoding_headers = {
 }
 
 start_encoding_response = requests.post(start_encoding_url, json=start_encoding_payload, headers=start_encoding_headers)
-start_encoding_response_json_data=start_encoding_response.json()
-if 200<= start_encoding_response.status_code <= 299:
-    print('Encoding started and moved to queue!!')
-else:
-    print('Encoding start failed!!')
+
+if start_encoding_response.status_code != 201:
+    print("Encoding start failed with status code: ", start_encoding_response.status_code)
+    print("Error response: ", start_encoding_response.json())
+    exit()
+
+print('Encoding started and moved to queue!!')
